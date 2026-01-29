@@ -1,0 +1,160 @@
+---
+title: "rmd and html"
+author: "Group Assignment"
+date: "2025-09-18"
+output: html_document
+---
+INTRODUCTION 
+Data Source
+The data used in this analysis is obtained in the official Consumer Price Index (CPI) dataset, which includes their monthly state-wise data of the rural population, urban population and combined population across India with the base year of 2012=100. It is comprehensive and describes CPI-based indices and inflation rates of each of the expenditure categories of the dataset, such as Food and Beverages, clothing, housing, and others, in all the states and union territories across a number of years. This was in the form of a spreadsheet which is frequently published by the Indian government statistical bodies.
+
+
+Problem Statement
+This assignment tries to examine price trends and inflation dynamics in the category of Food and Beverages per the rural and urban population in the Indian states. The Food and Beverages is a very important factor in the CPI and has a direct influence on the cost of living, economic planning and policy making. The questions answered in the assignment are:
+
+1. How do Food and Beverages CPI values differ between rural and urban areas, both on average and over time?
+
+2. What are the state-level variations and which states experience higher or lower inflation in this category?
+
+3. How does inflation in Food and Beverages evolve over months or years?
+
+#The code chunk below calls all the necessary packages to the working environment, without which any analysis would become difficult to conduct.
+```{r cars}
+options(repos = c(CRAN = "https://cran.rstudio.com"))
+
+library('ggplot2')
+library('tidyverse')
+library('readxl')
+```
+
+#Here we import the data from the excel file, and since it is a raw data file, it will capture every cell, including any metadata cells.
+```{r read-data}
+raw_data<- read_excel('/Users/pratyushadas/Desktop/Consumer Price Index - Rural, Urban, Combined (State-Wise) .xlsx')
+```
+
+#The below code chunk eliminates the top 6 rows from the raw CPI dataset to eliminate headers and other non-numeric data, then assigns clear column names to the remaining data. Specifically, we keep only the columns related to month, state, provisional/final status, and the Food and Beverages index and inflation for both rural and urban populations.
+```{r clean}
+# Removing top 6 rows as they are empty
+data <- raw_data[-(1:6), ]
+
+#Labelling and only picking the Food and Beverage values between rural and urban
+colnames(data) <- c(
+  "Month", "State_UT", "Provisional_Final",
+  "Food_Beverages_Rural_Index", "Food_Beverages_Rural_Inflation",
+  "Food_Beverages_Urban_Index", "Food_Beverages_Urban_Inflation",
+  "Food_Beverages_Combined_Index", "Food_Beverages_Combined_Inflation",
+  # Other columns follow, but we skip them since not required for food and beverages rural/urban selection
+  NULL
+)
+
+food_data <- data %>%
+  select(
+    Month, State_UT, Provisional_Final,
+    Food_Beverages_Rural_Index, Food_Beverages_Rural_Inflation,
+    Food_Beverages_Urban_Index, Food_Beverages_Urban_Inflation
+  )
+
+#Displaying top values of the data
+head(food_data)
+```
+
+#Removing the NA Values: This code organizes the Food and Beverages CPI data by state and month and then completes the data by forward and backward fill-in within each state which leaves a clean, more complete dataset.
+```{r}
+options(repos = c(CRAN = "https://cran.rstudio.com"))
+install.packages('zoo')
+library(dplyr)
+library(zoo)
+
+# Just arrange by State and Month as character to keep order
+food_data <- food_data %>%
+  arrange(State_UT, Month)
+
+# Impute missing numeric columns forward fill and backward fill 
+food_data_imputed <- food_data %>%
+  group_by(State_UT) %>%
+  mutate(across(where(is.numeric), ~ na.locf(., na.rm = FALSE))) %>%
+  mutate(across(where(is.numeric), ~ na.locf(., fromLast = TRUE, na.rm = FALSE))) %>%
+  ungroup()
+
+head(food_data_imputed)
+```
+
+#MEAN OF FOOD AND BEVERAGE: This code calculates the average Food and Beverages Consumer Price Index (CPI) separately for rural and urban areas within each state using the group_by() and summarise() functions, resulting in a summary table where each row represents a state alongside its average CPI values for both area types, and arranges from highest to lowest values.
+```{r summary}
+
+summary_cpi <- food_data_imputed %>%
+  group_by(State_UT) %>%
+  summarise(
+    Avg_Food_Beverages_Rural_CPI = mean(as.numeric(Food_Beverages_Rural_Index), na.rm = TRUE),
+    Avg_Food_Beverages_Urban_CPI = mean(as.numeric(Food_Beverages_Urban_Index), na.rm = TRUE)
+  ) %>%
+  arrange(desc(Avg_Food_Beverages_Rural_CPI))
+
+print(summary_cpi)
+```
+
+#This code calculates the mean Food and Beverages Consumer Price Index (CPI) for rural and urban populations for each month by grouping the imputed dataset by month, computing the average of the rural and urban CPI columns across all states. Sorting by the rural average highlights which states have the highest food price levels in villages.
+
+```{r cpi-trends-area-wise}
+monthly_trends <- food_data_imputed %>%
+  group_by(Month) %>%
+  summarise(
+    Mean_Rural_CPI = mean(as.numeric(Food_Beverages_Rural_Index), na.rm = TRUE),
+    Mean_Urban_CPI = mean(as.numeric(Food_Beverages_Urban_Index), na.rm = TRUE)
+  ) %>%
+  arrange(Month)
+
+print(monthly_trends)
+```
+
+#This code groups the imputed dataset by state and then calculates the maximum and minimum Food and Beverages inflation rates for both rural and urban populations within each state. This table reveals the seasonality and overall divergence between areas.
+
+```{r max-min}
+inflation_summary <- food_data_imputed %>%
+  group_by(State_UT) %>%
+  summarise(
+    Max_Rural_Inflation = max(as.numeric(Food_Beverages_Rural_Inflation), na.rm = TRUE),
+    Min_Rural_Inflation = min(as.numeric(Food_Beverages_Rural_Inflation), na.rm = TRUE),
+    Max_Urban_Inflation = max(as.numeric(Food_Beverages_Urban_Inflation), na.rm = TRUE),
+    Min_Urban_Inflation = min(as.numeric(Food_Beverages_Urban_Inflation), na.rm = TRUE)
+  ) %>%
+  arrange(desc(Max_Rural_Inflation))
+
+print(inflation_summary)
+```
+
+
+#By computing each state’s average rural and urban CPI, pivot to long form, and then creating a horizontal bar chart, this chart clearly shows which states experience the highest food price levels in each area type.
+```{r plot2}
+state_cpi <- food_data_imputed %>%
+  group_by(State_UT) %>%
+  summarise(
+    Rural_CPI = mean(as.numeric(Food_Beverages_Rural_Index), na.rm = TRUE),
+    Urban_CPI = mean(as.numeric(Food_Beverages_Urban_Index), na.rm = TRUE)
+  ) %>%
+  tidyr::pivot_longer(cols = c("Rural_CPI", "Urban_CPI"),
+                      names_to = "Area", values_to = "CPI") %>%
+  arrange(desc(CPI))
+
+ggplot(state_cpi, aes(x = reorder(State_UT, CPI), y = CPI, fill = Area)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  labs(title = "Average Food & Beverages CPI by State and Area",
+       x = "State",
+       y = "Average CPI") +
+  theme_minimal()
+```
+
+#This plot illustrates that rural inflation has a wider spread (more extreme ups and downs) compared to urban inflation.
+```{r plot3}
+inflation_data <- food_data_imputed %>%
+  select(Food_Beverages_Rural_Inflation, Food_Beverages_Urban_Inflation) %>%
+  tidyr::pivot_longer(everything(), names_to = "Area", values_to = "Inflation_Rate")
+
+ggplot(inflation_data, aes(x = Area, y = as.numeric(Inflation_Rate), fill = Area)) +
+  geom_boxplot() +
+  labs(title = "Distribution of Food & Beverages Inflation Rates",
+       x = "Area Type",
+       y = "Inflation Rate (%)") +
+  theme_minimal()
+```
